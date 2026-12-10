@@ -168,10 +168,10 @@ if(h)h.textContent=String(hours).padStart(2,'0');if(m)m.textContent=String(minut
 if(remaining>0)remaining--;else remaining=SALES_TIMER_MINUTES*60;}
 tick();setInterval(tick,1000);})();
 </script><script>
-// Reveal the video CTA when the Wistia video reaches 7:00 (420 seconds).
-// This follows the video's playback position, not time spent on the page.
+// Reveal the video CTA only when Wistia's actual playback position reaches 7:00.
+// Wistia's Aurora player emits time-update / second-change / seeked events.
 (() => {
-  const REVEAL_AT_SECONDS = 7 * 60;
+  const REVEAL_AT_SECONDS = 420;
 
   function setupVideoCta() {
     const player = document.getElementById('masterclass-video');
@@ -180,24 +180,44 @@ tick();setInterval(tick,1000);})();
     if (!player || !button || !note) return;
 
     let revealed = false;
-    function revealIfTimeReached() {
+
+    // Enforce the hidden state even if another stylesheet sets a display value.
+    [button, note].forEach((element) => {
+      element.hidden = true;
+      element.style.display = 'none';
+      element.classList.remove('is-revealed');
+    });
+
+    function reveal() {
       if (revealed) return;
-      const currentTime = Number(player.currentTime || 0);
-      if (currentTime >= REVEAL_AT_SECONDS) {
-        revealed = true;
-        [button, note].forEach((element) => {
-          element.hidden = false;
-          element.classList.add('is-revealed');
-        });
+      revealed = true;
+      [button, note].forEach((element) => {
+        element.hidden = false;
+        element.style.display = '';
+        element.classList.add('is-revealed');
+      });
+    }
+
+    function checkPlaybackPosition() {
+      const currentTime = player.currentTime;
+      if (typeof currentTime === 'number' && Number.isFinite(currentTime) && currentTime >= REVEAL_AT_SECONDS) {
+        reveal();
       }
     }
 
-    // Wistia player events detect normal playback and direct seeking.
-    player.addEventListener('time-update', revealIfTimeReached);
-    player.addEventListener('seeked', revealIfTimeReached);
-    player.addEventListener('api-ready', revealIfTimeReached);
-    player.addEventListener('second-change', revealIfTimeReached);
-    revealIfTimeReached();
+    // Attach listeners before the player API is ready. time-update also fires
+    // when the viewer seeks, so skipping directly beyond 7:00 reveals the CTA.
+    player.addEventListener('api-ready', checkPlaybackPosition);
+    player.addEventListener('time-update', checkPlaybackPosition);
+    player.addEventListener('seeked', checkPlaybackPosition);
+    player.addEventListener('second-change', (event) => {
+      const second = event && event.detail ? event.detail.second : undefined;
+      if (typeof second === 'number' && second >= REVEAL_AT_SECONDS) reveal();
+    });
+
+    // Check once after setup in case the player was already initialized or
+    // restored at a later playback position. An undefined/invalid time is ignored.
+    checkPlaybackPosition();
   }
 
   if (document.readyState === 'loading') {
